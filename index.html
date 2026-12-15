@@ -55,61 +55,63 @@
             </div>
 
             <div class="canvas-stage" id="stage">
-              <canvas
-                id="depthCanvas"
-                width="1120"
-                height="630"
-                aria-label="Real-time camera depth field preview"
-              ></canvas>
-              <video
-                class="camera-video"
-                id="cameraVideo"
-                muted
-                playsinline
-                autoplay
-                aria-hidden="true"
-              ></video>
-              <div class="scanlines" aria-hidden="true"></div>
-              <div class="stage-frame" aria-hidden="true">
-                <span></span><span></span><span></span><span></span>
-              </div>
+              <div class="canvas-surface" id="canvasSurface">
+                <canvas
+                  id="depthCanvas"
+                  width="1120"
+                  height="630"
+                  aria-label="Real-time camera depth field preview"
+                ></canvas>
+                <video
+                  class="camera-video"
+                  id="cameraVideo"
+                  muted
+                  playsinline
+                  autoplay
+                  aria-hidden="true"
+                ></video>
+                <div class="scanlines" aria-hidden="true"></div>
+                <div class="stage-frame" aria-hidden="true">
+                  <span></span><span></span><span></span><span></span>
+                </div>
 
-              <div class="rec-indicator" id="recIndicator" aria-hidden="true">
-                <span class="rec-dot"></span>
-                <span>REC</span>
-              </div>
+                <div class="rec-indicator" id="recIndicator" aria-hidden="true">
+                  <span class="rec-dot"></span>
+                  <span>REC</span>
+                </div>
 
-              <div class="on-screen-tools" role="toolbar" aria-label="Capture tools">
-                <button
-                  class="stage-tool"
-                  id="snapshotBtnOverlay"
-                  type="button"
-                  title="Capture frame"
-                  aria-label="Capture frame"
-                >
-                  <i data-lucide="camera"></i>
-                </button>
-                <button
-                  class="stage-tool stage-tool-record"
-                  id="recordBtnOverlay"
-                  type="button"
-                  title="Record video"
-                  aria-label="Record video"
-                >
-                  <i data-lucide="circle"></i>
-                </button>
-                <button
-                  class="stage-tool"
-                  id="fullscreenBtn"
-                  type="button"
-                  title="Fullscreen"
-                  aria-label="Toggle fullscreen"
-                >
-                  <i data-lucide="maximize-2"></i>
-                </button>
-              </div>
+                <div class="on-screen-tools" role="toolbar" aria-label="Capture tools">
+                  <button
+                    class="stage-tool"
+                    id="snapshotBtnOverlay"
+                    type="button"
+                    title="Capture frame"
+                    aria-label="Capture frame"
+                  >
+                    <i data-lucide="camera"></i>
+                  </button>
+                  <button
+                    class="stage-tool stage-tool-record"
+                    id="recordBtnOverlay"
+                    type="button"
+                    title="Record video"
+                    aria-label="Record video"
+                  >
+                    <i data-lucide="circle"></i>
+                  </button>
+                  <button
+                    class="stage-tool"
+                    id="fullscreenBtn"
+                    type="button"
+                    title="Fullscreen"
+                    aria-label="Toggle fullscreen"
+                  >
+                    <i data-lucide="maximize-2"></i>
+                  </button>
+                </div>
 
-              <div class="stage-corner-label" id="stageCornerLabel">STANDBY · 224×126</div>
+                <div class="stage-corner-label" id="stageCornerLabel">STANDBY · 224×126</div>
+              </div>
             </div>
 
             <div class="transport-bar">
@@ -254,6 +256,57 @@
                 <span id="connText">DISCONNECTED</span>
                 <span class="conn-endpoint" id="connEndpoint">127.0.0.1:9001</span>
               </div>
+            </div>
+          </section>
+
+          <section class="control-section power-section">
+            <div class="section-label">
+              <span>POWER</span>
+              <span class="section-value" id="powerBadge">BALANCED</span>
+            </div>
+
+            <div
+              class="segmented power-segmented"
+              id="powerSegmented"
+              role="radiogroup"
+              aria-label="Power profile"
+            >
+              <button
+                type="button"
+                data-power="eco"
+                role="radio"
+                aria-checked="false"
+                title="Eco · lowest heat"
+              >
+                <i data-lucide="leaf"></i>
+                <span>Eco</span>
+              </button>
+              <button
+                class="active"
+                type="button"
+                data-power="balanced"
+                role="radio"
+                aria-checked="true"
+                title="Balanced · recommended"
+              >
+                <i data-lucide="gauge"></i>
+                <span>Balanced</span>
+              </button>
+              <button
+                type="button"
+                data-power="smooth"
+                role="radio"
+                aria-checked="false"
+                title="Smooth · highest frame rate"
+              >
+                <i data-lucide="zap"></i>
+                <span>Smooth</span>
+              </button>
+            </div>
+
+            <div class="power-meta" aria-label="Power limits">
+              <span>AI cap <strong id="aiCapLabel">8 fps</strong></span>
+              <span>Render <strong id="renderCapLabel">24 fps</strong></span>
             </div>
           </section>
 

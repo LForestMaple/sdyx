@@ -10,10 +10,36 @@
   const GLOW_W = FIELD_W / 2;
   const GLOW_H = FIELD_H / 2;
   const ASPECT = FIELD_W / FIELD_H;
-  const TARGET_FPS = 30;
-  const FRAME_INTERVAL = 1000 / TARGET_FPS;
+  const TIMELINE_FPS = 30;
+  const MIN_CANVAS_WIDTH = 672;
+  const MAX_CANVAS_WIDTH = 1120;
+  const POWER_STORAGE_KEY = "depth-field-power-profile";
   const DEMO_DURATION = 55;
   const BAYER_4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+
+  const POWER_PROFILES = {
+    eco: {
+      label: "ECO",
+      renderFps: 20,
+      inferenceFps: 5,
+      glowFps: 10,
+      maxCanvasWidth: 896,
+    },
+    balanced: {
+      label: "BALANCED",
+      renderFps: 24,
+      inferenceFps: 8,
+      glowFps: 12,
+      maxCanvasWidth: MAX_CANVAS_WIDTH,
+    },
+    smooth: {
+      label: "SMOOTH",
+      renderFps: 30,
+      inferenceFps: 12,
+      glowFps: 15,
+      maxCanvasWidth: MAX_CANVAS_WIDTH,
+    },
+  };
 
   const PALETTES = {
     ice: {
@@ -99,6 +125,7 @@
   const els = {
     monitorFrame: $("monitorFrame"),
     depthCanvas: $("depthCanvas"),
+    canvasSurface: $("canvasSurface"),
     cameraVideo: $("cameraVideo"),
     stage: $("stage"),
     recIndicator: $("recIndicator"),
@@ -119,6 +146,10 @@
     pipelineText: $("pipelineText"),
     sourceSegmented: $("sourceSegmented"),
     sourceBadge: $("sourceBadge"),
+    powerSegmented: $("powerSegmented"),
+    powerBadge: $("powerBadge"),
+    aiCapLabel: $("aiCapLabel"),
+    renderCapLabel: $("renderCapLabel"),
     cameraFields: $("cameraFields"),
     cameraSelect: $("cameraSelect"),
     cameraLine: $("cameraLine"),
@@ -193,6 +224,7 @@
   let paletteName = "ice";
   let sourceMode = "none";
   let paused = false;
+  let powerProfileName = chooseInitialPowerProfile();
   let density = 68;
   let gain = 1.25;
   let dotWeight = 1;
@@ -209,6 +241,11 @@
   let needsRender = true;
   let standbyBackdropReady = false;
   let demoNeedsGenerate = true;
+  let glowReady = false;
+  let lastGlowAt = -Infinity;
+  let canvasResizeObserver = null;
+  let canvasSyncQueued = false;
+  let pseudoFullscreen = false;
 
   let fpsWindowStart = performance.now();
   let fpsFrameCount = 0;
@@ -229,8 +266,14 @@
     modelError: "",
     inferenceBusy: false,
     inferenceId: 0,
+    lastInferenceStartedAt: -Infinity,
     aiReady: false,
     aiDepth: new Float32Array(CELL_COUNT),
+    aiFrom: new Float32Array(CELL_COUNT),
+    aiTo: new Float32Array(CELL_COUNT),
+    aiFrameStart: 0,
+    aiFrameDuration: 0,
+    aiFrameProgress: -1,
     fastDepth: new Float32Array(CELL_COUNT),
     luma: new Float32Array(CELL_COUNT),
     blurA: new Float32Array(CELL_COUNT),
@@ -280,6 +323,31 @@
     Math.min(max, Math.max(min, value));
   const lerp = (a, b, amount) => a + (b - a) * amount;
   const pad2 = (value) => String(value).padStart(2, "0");
+
+  function getPowerProfile(mode = powerProfileName) {
+    return POWER_PROFILES[mode] || POWER_PROFILES.balanced;
+  }
+
+  function chooseInitialPowerProfile() {
+    try {
+      const stored = window.localStorage.getItem(POWER_STORAGE_KEY);
+      if (stored && POWER_PROFILES[stored]) return stored;
+    } catch {
+      // Storage may be disabled in privacy or embedded browsing modes.
+    }
+
+    const coarsePointer = window.matchMedia?.("(pointer: coarse)").matches;
+    const reducedMotion = window.matchMedia?.(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    const lowMemory = navigator.deviceMemory && navigator.deviceMemory <= 4;
+    const lowCores =
+      navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4;
+    const saveData = Boolean(navigator.connection?.saveData);
+    return coarsePointer || reducedMotion || lowMemory || lowCores || saveData
+      ? "eco"
+      : "balanced";
+  }
 
   function smoothstep(edge0, edge1, value) {
     if (edge0 === edge1) return value < edge0 ? 0 : 1;
@@ -367,6 +435,8 @@
     fieldImage.data.set(backdrop);
     fieldCtx.putImageData(fieldImage, 0, 0);
     standbyBackdropReady = true;
+    glowReady = false;
+    lastGlowAt = -Infinity;
   }
 
   function activatePalette(name) {
@@ -842,7 +912,7 @@
     return false;
   }
 
-  function renderField(deltaSeconds) {
+  function renderField(deltaSeconds, now = performance.now()) {
     const lut = buildPalette(paletteName);
     const data = fieldImage.data;
     data.set(backdrop);
@@ -922,10 +992,10 @@
     }
 
     fieldCtx.putImageData(fieldImage, 0, 0);
-    compositeField();
+    compositeField(now);
   }
 
-  function compositeField() {
+  function compositeField(now) {
     const width = els.depthCanvas.width;
     const height = els.depthCanvas.height;
     ctx.save();
@@ -936,20 +1006,28 @@
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(fieldCanvas, 0, 0, width, height);
 
-    try {
-      glowCtx.save();
-      glowCtx.globalCompositeOperation = "copy";
-      glowCtx.filter = "blur(4px)";
-      glowCtx.imageSmoothingEnabled = true;
-      glowCtx.drawImage(fieldCanvas, 0, 0, GLOW_W, GLOW_H);
-      glowCtx.restore();
+    const profile = getPowerProfile();
+    const glowInterval = 1000 / profile.glowFps;
+    if (!glowReady || now - lastGlowAt >= glowInterval - 0.5) {
+      try {
+        glowCtx.save();
+        glowCtx.globalCompositeOperation = "copy";
+        glowCtx.filter = "blur(4px)";
+        glowCtx.imageSmoothingEnabled = true;
+        glowCtx.drawImage(fieldCanvas, 0, 0, GLOW_W, GLOW_H);
+        glowCtx.restore();
+        glowReady = true;
+        lastGlowAt = now;
+      } catch {
+        // Canvas filters are optional; the crisp field remains fully usable.
+      }
+    }
 
+    if (glowReady) {
       ctx.globalCompositeOperation = "lighter";
       ctx.globalAlpha = 0.3;
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(glowCanvas, 0, 0, width, height);
-    } catch {
-      // Canvas filters are optional; the crisp field remains fully usable.
     }
 
     ctx.restore();
@@ -1124,7 +1202,7 @@
       detail = `Depth Anything V2 Small · ${modelBackendLabel(
         camera.modelDevice,
         camera.modelDtype
-      )} · local inference`;
+      )} · local inference · cap ${getPowerProfile().inferenceFps} fps`;
     } else if (state === "fallback") {
       title = "FAST DEPTH PREVIEW";
       value = "FALLBACK";
@@ -1264,13 +1342,21 @@
     }
   }
 
-  function updateCameraDepthBuffer(time) {
+  function updateCameraDepthBuffer(time, now) {
     let frame = null;
+    const profile = getPowerProfile();
+    const inferenceInterval = 1000 / profile.inferenceFps;
 
-    if (camera.modelReady && camera.worker && !camera.inferenceBusy) {
+    if (
+      camera.modelReady &&
+      camera.worker &&
+      !camera.inferenceBusy &&
+      now - camera.lastInferenceStartedAt >= inferenceInterval - 0.5
+    ) {
       frame = drawCameraFrameToSample();
       if (frame) {
         const copy = new Uint8Array(frame.data);
+        camera.lastInferenceStartedAt = now;
         camera.inferenceId += 1;
         camera.inferenceBusy = true;
         camera.worker.postMessage(
@@ -1288,6 +1374,17 @@
 
     if (camera.modelReady && camera.aiReady) {
       const driftAmount = showDrift ? 0.006 : 0;
+      let eased = 1;
+      let applyInterpolation = false;
+      if (camera.aiFrameDuration > 0) {
+        const progress = clamp(
+          (now - camera.aiFrameStart) / camera.aiFrameDuration
+        );
+        eased = progress * progress * (3 - 2 * progress);
+        applyInterpolation = progress !== camera.aiFrameProgress;
+        camera.aiFrameProgress = progress;
+      }
+
       for (let y = 0; y < GRID_H; y += 1) {
         const v = y / (GRID_H - 1);
         for (let x = 0; x < GRID_W; x += 1) {
@@ -1296,7 +1393,12 @@
           const wave = driftAmount
             ? Math.sin(u * 10 + v * 7 - time * 1.1) * driftAmount
             : 0;
-          depthBuffer[index] = clamp(camera.aiDepth[index] + wave);
+          let depth = camera.aiDepth[index];
+          if (applyInterpolation) {
+            depth = lerp(camera.aiFrom[index], camera.aiTo[index], eased);
+            camera.aiDepth[index] = depth;
+          }
+          depthBuffer[index] = clamp(depth + wave);
         }
       }
       return true;
@@ -1368,6 +1470,7 @@
       camera.modelDtype = message.dtype;
       camera.modelError = "";
       camera.inferenceBusy = false;
+      camera.lastInferenceStartedAt = -Infinity;
       camera.inferenceErrors = 0;
       camera.aiWindowStart = performance.now();
       camera.aiWindowFrames = 0;
@@ -1391,23 +1494,33 @@
       const values = new Uint8Array(message.values);
       if (values.length !== CELL_COUNT) return;
       const firstResult = !camera.aiReady;
+      const now = performance.now();
+      const previousResultAt = camera.lastResultAt;
 
-      if (camera.aiReady) {
+      if (!firstResult) {
+        camera.aiFrom.set(camera.aiDepth);
         for (let index = 0; index < CELL_COUNT; index += 1) {
-          camera.aiDepth[index] = lerp(
-            camera.aiDepth[index],
-            values[index] / 255,
-            0.68
-          );
+          camera.aiTo[index] = values[index] / 255;
         }
+        const cadence = previousResultAt
+          ? now - previousResultAt
+          : 1000 / getPowerProfile().inferenceFps;
+        camera.aiFrameStart = now;
+        camera.aiFrameDuration = clamp(cadence, 80, 1200);
+        camera.aiFrameProgress = -1;
       } else {
         for (let index = 0; index < CELL_COUNT; index += 1) {
-          camera.aiDepth[index] = values[index] / 255;
+          const value = values[index] / 255;
+          camera.aiDepth[index] = value;
+          camera.aiFrom[index] = value;
+          camera.aiTo[index] = value;
         }
         camera.aiReady = true;
+        camera.aiFrameStart = now;
+        camera.aiFrameDuration = 0;
+        camera.aiFrameProgress = 1;
       }
 
-      const now = performance.now();
       camera.lastResultAt = now;
       pendingInputLatency = Number(message.inferenceMs || 0);
       if (firstResult && sourceMode === "camera") {
@@ -1502,6 +1615,135 @@
     worker.postMessage({ type: "init", requestId });
   }
 
+  function syncPowerUi() {
+    const profile = getPowerProfile();
+    els.powerBadge.textContent = profile.label;
+    els.aiCapLabel.textContent = `${profile.inferenceFps} fps`;
+    els.renderCapLabel.textContent = `${profile.renderFps} fps`;
+    els.powerSegmented
+      .querySelectorAll("button[data-power]")
+      .forEach((button) => {
+        const active = button.dataset.power === powerProfileName;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-checked", String(active));
+      });
+  }
+
+  function fitCanvasSurface() {
+    if (!isFullscreenActive()) {
+      els.canvasSurface.style.removeProperty("width");
+      els.canvasSurface.style.removeProperty("height");
+      return;
+    }
+
+    const stageRect = els.stage.getBoundingClientRect();
+    if (stageRect.width < 2 || stageRect.height < 2) return;
+
+    const scale = Math.min(stageRect.width / 16, stageRect.height / 9);
+    const width = Math.max(1, Math.floor(scale * 16 * 100) / 100);
+    const height = (width * 9) / 16;
+    els.canvasSurface.style.width = `${width}px`;
+    els.canvasSurface.style.height = `${height}px`;
+  }
+
+  function syncCanvasResolution() {
+    const rect = els.canvasSurface.getBoundingClientRect();
+    const cssWidth = rect.width || els.stage.clientWidth;
+    if (cssWidth < 2 || rect.height < 2) return false;
+
+    const profile = getPowerProfile();
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    const available = cssWidth * pixelRatio;
+    const clamped = clamp(
+      available,
+      MIN_CANVAS_WIDTH,
+      Math.min(MAX_CANVAS_WIDTH, profile.maxCanvasWidth)
+    );
+    const width = Math.max(2, Math.round(clamped / 2) * 2);
+    const height = Math.round((width * 9) / 16);
+    if (
+      width === els.depthCanvas.width &&
+      height === els.depthCanvas.height
+    ) {
+      return false;
+    }
+
+    els.depthCanvas.width = width;
+    els.depthCanvas.height = height;
+    glowReady = false;
+    lastGlowAt = -Infinity;
+    needsRender = true;
+    lastRenderAt = -Infinity;
+    return true;
+  }
+
+  function syncCanvasLayout() {
+    fitCanvasSurface();
+    syncCanvasResolution();
+  }
+
+  function queueCanvasResolutionSync() {
+    if (canvasSyncQueued) return;
+    canvasSyncQueued = true;
+    window.requestAnimationFrame(() => {
+      canvasSyncQueued = false;
+      syncCanvasLayout();
+    });
+  }
+
+  function initCanvasResolutionObserver() {
+    syncCanvasLayout();
+    if ("ResizeObserver" in window) {
+      canvasResizeObserver = new ResizeObserver(queueCanvasResolutionSync);
+      canvasResizeObserver.observe(els.stage);
+    }
+    window.addEventListener("resize", queueCanvasResolutionSync);
+    window.addEventListener("orientationchange", () => {
+      window.setTimeout(queueCanvasResolutionSync, 80);
+    });
+    window.visualViewport?.addEventListener(
+      "resize",
+      queueCanvasResolutionSync
+    );
+    screen.orientation?.addEventListener?.(
+      "change",
+      queueCanvasResolutionSync
+    );
+  }
+
+  function setPowerProfile(mode, notify = true) {
+    if (!POWER_PROFILES[mode] || mode === powerProfileName) {
+      syncPowerUi();
+      return;
+    }
+
+    powerProfileName = mode;
+    try {
+      window.localStorage.setItem(POWER_STORAGE_KEY, mode);
+    } catch {
+      // The selected profile still applies for this session.
+    }
+    syncPowerUi();
+    syncCanvasResolution();
+    glowReady = false;
+    lastGlowAt = -Infinity;
+    camera.lastInferenceStartedAt = -Infinity;
+    camera.aiWindowStart = performance.now();
+    camera.aiWindowFrames = 0;
+    camera.aiFps = 0;
+    updateEngineUi();
+    if (sourceMode === "camera") updateCameraStatus();
+    updateTransportLabels();
+    resetFpsWindow();
+    requestRender();
+    if (notify) {
+      const profile = getPowerProfile();
+      showToast(
+        `${profile.label} power · AI ${profile.inferenceFps} fps · render ${profile.renderFps} fps`
+      );
+    }
+  }
+
   function requestRender() {
     needsRender = true;
     lastRenderAt = -Infinity;
@@ -1513,7 +1755,7 @@
     if (elapsed >= 500) {
       const fps = Math.round((fpsFrameCount * 1000) / elapsed);
       els.fpsValue.textContent = String(
-        Math.min(TARGET_FPS, Math.max(0, fps))
+        Math.min(getPowerProfile().renderFps, Math.max(0, fps))
       );
       fpsFrameCount = 0;
       fpsWindowStart = now;
@@ -1545,7 +1787,7 @@
         ? cameraElapsed
         : kinectElapsed;
     const secondsWhole = Math.floor(elapsed);
-    const frames = Math.floor((elapsed - secondsWhole) * TARGET_FPS);
+    const frames = Math.floor((elapsed - secondsWhole) * TIMELINE_FPS);
     const hours = Math.floor(secondsWhole / 3600);
     const minutes = Math.floor((secondsWhole % 3600) / 60);
     const seconds = secondsWhole % 60;
@@ -1567,10 +1809,11 @@
   }
 
   function updateTransportLabels() {
+    const profile = getPowerProfile();
     if (sourceMode === "demo") {
       els.fileLabel.textContent = "video_55.pcv";
       els.resolutionLabel.textContent = `${GRID_W} × ${GRID_H}`;
-      els.stageCornerLabel.textContent = `${GRID_W}×${GRID_H} · 30HZ`;
+      els.stageCornerLabel.textContent = `${GRID_W}×${GRID_H} · ${profile.renderFps}HZ`;
     } else if (sourceMode === "camera") {
       const live = camera.phase === "active";
       els.fileLabel.textContent = "camera_live.pcv";
@@ -1587,7 +1830,7 @@
         ? `${GRID_W} × ${GRID_H}`
         : `STANDBY · ${GRID_W} × ${GRID_H}`;
       els.stageCornerLabel.textContent = kinect.frameReady
-        ? `${GRID_W}×${GRID_H} · ${TARGET_FPS}HZ`
+        ? `${GRID_W}×${GRID_H} · ${profile.renderFps}HZ`
         : `STANDBY · ${GRID_W}×${GRID_H}`;
     }
   }
@@ -1713,6 +1956,8 @@
     kinect.frameReady = false;
     demoNeedsGenerate = true;
     standbyBackdropReady = false;
+    glowReady = false;
+    lastGlowAt = -Infinity;
     requestRender();
   }
 
@@ -1827,9 +2072,15 @@
     camera.modelReady = false;
     camera.inferenceBusy = false;
     camera.inferenceId = 0;
+    camera.lastInferenceStartedAt = -Infinity;
     camera.inferenceErrors = 0;
     camera.aiReady = false;
     camera.aiDepth.fill(0.5);
+    camera.aiFrom.fill(0.5);
+    camera.aiTo.fill(0.5);
+    camera.aiFrameStart = 0;
+    camera.aiFrameDuration = 0;
+    camera.aiFrameProgress = -1;
     camera.fastDepth.fill(0);
     camera.aiWindowStart = 0;
     camera.aiWindowFrames = 0;
@@ -2006,6 +2257,7 @@
     camera.modelError = "";
     cameraElapsed = 0;
     camera.lastResultAt = 0;
+    camera.lastInferenceStartedAt = -Infinity;
     clearDepthState();
     resetFpsWindow();
     setCameraConnection("connecting", "REQUESTING CAMERA", "PERMISSION");
@@ -2017,9 +2269,9 @@
 
     const selectedDeviceId = els.cameraSelect.value;
     const videoConstraints = {
-      width: { ideal: 1280 },
-      height: { ideal: 720 },
-      frameRate: { ideal: 30 },
+      width: { ideal: 960 },
+      height: { ideal: 540 },
+      frameRate: { ideal: 24, max: 30 },
     };
     if (selectedDeviceId) {
       videoConstraints.deviceId = { exact: selectedDeviceId };
@@ -2806,7 +3058,7 @@
     }
 
     try {
-      const stream = els.depthCanvas.captureStream(TARGET_FPS);
+      const stream = els.depthCanvas.captureStream(getPowerProfile().renderFps);
       const mimeCandidates = [
         "video/webm;codecs=vp9",
         "video/webm;codecs=vp8",
@@ -2901,32 +3153,89 @@
     }
   }
 
+  function isFullscreenActive() {
+    return document.fullscreenElement === els.monitorFrame || pseudoFullscreen;
+  }
+
+  function setPseudoFullscreen(active) {
+    if (pseudoFullscreen === active) return;
+    pseudoFullscreen = active;
+    els.monitorFrame.classList.toggle("is-pseudo-fullscreen", active);
+    document.body.classList.toggle("pseudo-fullscreen-active", active);
+    updateFullscreenIcon();
+  }
+
   async function toggleFullscreen() {
-    try {
-      if (document.fullscreenElement) {
+    if (document.fullscreenElement === els.monitorFrame) {
+      try {
         await document.exitFullscreen();
-      } else if (els.monitorFrame.requestFullscreen) {
-        await els.monitorFrame.requestFullscreen();
-      } else {
-        showToast("Fullscreen is not supported in this browser.");
+      } catch {
+        showToast("Unable to exit fullscreen. Press Escape to return.");
       }
-    } catch {
-      showToast("Fullscreen was blocked by the browser.");
+      return;
     }
+    if (pseudoFullscreen) {
+      setPseudoFullscreen(false);
+      return;
+    }
+
+    if (
+      els.monitorFrame.requestFullscreen &&
+      document.fullscreenEnabled !== false
+    ) {
+      try {
+        await els.monitorFrame.requestFullscreen();
+        return;
+      } catch {
+        // iPhone browsers and embedded webviews can prefer an in-page fullscreen surface.
+      }
+    }
+    setPseudoFullscreen(true);
   }
 
   function updateFullscreenIcon() {
-    const active = document.fullscreenElement === els.monitorFrame;
+    const active = isFullscreenActive();
     els.fullscreenBtn.title = active ? "Exit fullscreen" : "Fullscreen";
     els.fullscreenBtn.setAttribute(
       "aria-label",
       active ? "Exit fullscreen" : "Toggle fullscreen"
     );
     setButtonIcon(els.fullscreenBtn, active ? "minimize-2" : "maximize-2");
+    queueCanvasResolutionSync();
+    requestRender();
+  }
+
+  function handleVisibilityChange() {
+    if (document.hidden) {
+      if (camera.phase === "active" && sourceMode === "camera") {
+        try {
+          els.cameraVideo.pause();
+        } catch {
+          // The stream may have ended while the page was hidden.
+        }
+      }
+      resetFpsWindow();
+      return;
+    }
+
+    lastTickAt = performance.now();
+    lastRenderAt = -Infinity;
+    if (camera.phase === "active" && sourceMode === "camera") {
+      els.cameraVideo.play().catch(() => {
+        // The next tick retries naturally if the browser suspended playback.
+      });
+    }
+    resetFpsWindow();
+    requestRender();
   }
 
   function tick(now) {
     window.requestAnimationFrame(tick);
+
+    if (document.hidden || (paused && !needsRender)) {
+      lastTickAt = now;
+      return;
+    }
 
     const deltaSeconds = Math.min(0.1, Math.max(0, (now - lastTickAt) / 1000));
     lastTickAt = now;
@@ -2962,7 +3271,8 @@
       }
     }
 
-    if (now - lastRenderAt < FRAME_INTERVAL - 0.5) return;
+    const renderInterval = 1000 / getPowerProfile().renderFps;
+    if (now - lastRenderAt < renderInterval - 0.5) return;
 
     const startTime = performance.now();
     let renderedLiveFrame = false;
@@ -2970,14 +3280,14 @@
     if (sourceMode === "camera") {
       if (camera.phase === "active") {
         if (!paused) {
-          if (updateCameraDepthBuffer(cameraElapsed)) {
-            renderField(deltaSeconds);
+          if (updateCameraDepthBuffer(cameraElapsed, now)) {
+            renderField(deltaSeconds, now);
             renderedLiveFrame = true;
           } else {
             renderStandby(now);
           }
         } else if (needsRender) {
-          renderField(0);
+          renderField(0, now);
         }
       } else if (!paused || needsRender) {
         renderStandby(now);
@@ -2986,22 +3296,22 @@
       if (!paused && demoNeedsGenerate) {
         generateDemoDepth(demoElapsed);
         demoNeedsGenerate = false;
-        renderField(deltaSeconds);
+        renderField(deltaSeconds, now);
         renderedLiveFrame = true;
       } else if (needsRender) {
         if (demoNeedsGenerate) {
           generateDemoDepth(demoElapsed);
           demoNeedsGenerate = false;
         }
-        renderField(0);
+        renderField(0, now);
       }
     } else if (kinect.streaming && kinect.frameReady) {
       if (!paused && needsRender) {
-        renderField(deltaSeconds);
+        renderField(deltaSeconds, now);
         needsRender = false;
         renderedLiveFrame = true;
       } else if (paused && needsRender) {
-        renderField(0);
+        renderField(0, now);
       }
     } else if (!paused || needsRender) {
       renderStandby(now);
@@ -3020,6 +3330,11 @@
     els.sourceSegmented.addEventListener("click", (event) => {
       const button = event.target.closest("button[data-source]");
       if (button) setSourceMode(button.dataset.source);
+    });
+
+    els.powerSegmented.addEventListener("click", (event) => {
+      const button = event.target.closest("button[data-power]");
+      if (button) setPowerProfile(button.dataset.power);
     });
 
     els.connectBtn.addEventListener("click", () => {
@@ -3110,6 +3425,12 @@
     els.recordBtnSide.addEventListener("click", toggleRecording);
     els.fullscreenBtn.addEventListener("click", toggleFullscreen);
     document.addEventListener("fullscreenchange", updateFullscreenIcon);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && pseudoFullscreen) {
+        setPseudoFullscreen(false);
+      }
+    });
 
     window.addEventListener("beforeunload", () => {
       if (recorderState.active && recorderState.recorder) {
@@ -3136,6 +3457,8 @@
     if (window.lucide?.createIcons) window.lucide.createIcons();
     buildPalette(paletteName);
     buildBackdrop(paletteName);
+    syncPowerUi();
+    initCanvasResolutionObserver();
     syncFieldOutputs();
     updateEngineUi();
     updateCameraActionButton();

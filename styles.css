@@ -73,7 +73,7 @@ select:focus-visible {
   max-width: min(390px, calc(100vw - 24px));
   padding: 10px 13px;
   color: #e8f8f7;
-  background: rgba(13, 25, 28, 0.96);
+  background: #0d191c;
   border: 1px solid #31545a;
   border-radius: 5px;
   box-shadow: 0 14px 38px rgba(0, 0, 0, 0.42);
@@ -86,7 +86,6 @@ select:focus-visible {
   transition:
     opacity 160ms ease,
     transform 160ms ease;
-  backdrop-filter: blur(12px);
 }
 
 .toast.visible {
@@ -101,12 +100,11 @@ select:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 18px;
-  background: rgba(8, 12, 14, 0.94);
+  background: #080c0e;
   border-bottom: 1px solid var(--line);
   position: sticky;
   top: 0;
   z-index: 20;
-  backdrop-filter: blur(14px);
 }
 
 .brand-cluster {
@@ -315,6 +313,15 @@ select:focus-visible {
   isolation: isolate;
 }
 
+.canvas-surface {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #010405;
+  isolation: isolate;
+}
+
 #depthCanvas {
   width: 100%;
   height: 100%;
@@ -339,12 +346,11 @@ select:focus-visible {
   opacity: 0.24;
   background: repeating-linear-gradient(
     to bottom,
-    rgba(255, 255, 255, 0.07) 0,
-    rgba(255, 255, 255, 0.07) 1px,
+    rgba(255, 255, 255, 0.055) 0,
+    rgba(255, 255, 255, 0.055) 1px,
     transparent 1px,
     transparent 3px
   );
-  mix-blend-mode: soft-light;
 }
 
 .stage-frame {
@@ -440,11 +446,10 @@ select:focus-visible {
   display: grid;
   place-items: center;
   color: #c7eef3;
-  background: rgba(6, 15, 17, 0.74);
+  background: rgba(6, 15, 17, 0.94);
   border: 1px solid rgba(109, 232, 245, 0.25);
   border-radius: 4px;
   cursor: pointer;
-  backdrop-filter: blur(7px);
   transition:
     background 140ms ease,
     border-color 140ms ease,
@@ -758,6 +763,33 @@ select:focus-visible {
   color: var(--cyan-strong);
   background: #102429;
   border-color: #244850;
+}
+
+.power-section {
+  padding-block: 13px 14px;
+}
+
+.power-segmented button {
+  gap: 4px;
+  font-size: 10px;
+}
+
+.power-meta {
+  margin-top: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.power-meta strong {
+  color: #a8c7ca;
+  font-weight: 600;
 }
 
 .camera-fields,
@@ -1247,10 +1279,16 @@ input[type="range"]::-moz-range-thumb {
   color: var(--cyan-dim);
 }
 
-.monitor-frame:fullscreen {
+.monitor-frame:fullscreen,
+.monitor-frame.is-pseudo-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   max-width: none;
+  margin: 0;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   background: #010405;
@@ -1258,13 +1296,58 @@ input[type="range"]::-moz-range-thumb {
   border-radius: 0;
 }
 
-.monitor-frame:fullscreen .canvas-stage {
-  aspect-ratio: auto;
-  min-height: 0;
+.monitor-frame:fullscreen .monitor-head,
+.monitor-frame.is-pseudo-fullscreen .monitor-head {
+  padding-left: max(13px, env(safe-area-inset-left));
+  padding-right: max(13px, env(safe-area-inset-right));
 }
 
-.monitor-frame:fullscreen #depthCanvas {
+.monitor-frame:fullscreen .transport-bar,
+.monitor-frame.is-pseudo-fullscreen .transport-bar {
+  padding-left: max(12px, env(safe-area-inset-left));
+  padding-right: max(12px, env(safe-area-inset-right));
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+}
+
+.monitor-frame:fullscreen .canvas-stage,
+.monitor-frame.is-pseudo-fullscreen .canvas-stage {
+  aspect-ratio: auto;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+  background: #010405;
+}
+
+.monitor-frame:fullscreen .canvas-surface,
+.monitor-frame.is-pseudo-fullscreen .canvas-surface {
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  aspect-ratio: 16 / 9;
+}
+
+@supports (width: 1cqw) {
+  .monitor-frame:fullscreen .canvas-surface,
+  .monitor-frame.is-pseudo-fullscreen .canvas-surface {
+    width: min(100cqw, 177.7778cqh);
+    height: min(100cqh, 56.25cqw);
+    aspect-ratio: auto;
+  }
+}
+
+.monitor-frame:fullscreen #depthCanvas,
+.monitor-frame.is-pseudo-fullscreen #depthCanvas {
   object-fit: contain;
+}
+
+body.pseudo-fullscreen-active {
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 @keyframes pulse {
@@ -1467,6 +1550,139 @@ input[type="range"]::-moz-range-thumb {
     right: 12px;
     bottom: 12px;
     font-size: 9px;
+  }
+}
+
+@media (max-width: 340px) {
+  .topbar {
+    padding-inline: 7px;
+    gap: 6px;
+  }
+
+  .brand-copy {
+    display: none;
+  }
+
+  .runtime-strip {
+    margin-left: auto;
+    gap: 3px;
+  }
+
+  .metric {
+    min-width: 36px;
+    padding-inline: 4px;
+  }
+
+  .state-chip {
+    padding-inline: 6px;
+    font-size: 7px;
+  }
+
+  .workspace {
+    padding-inline: 6px;
+  }
+
+  .statusbar {
+    overflow: hidden;
+  }
+
+  .status-item {
+    max-width: 100%;
+  }
+
+  #pipelineText {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .control-section {
+    padding-inline: 10px;
+  }
+
+  .monitor-frame:fullscreen .monitor-head,
+  .monitor-frame.is-pseudo-fullscreen .monitor-head {
+    gap: 6px;
+    padding-inline: 8px;
+    font-size: 7px;
+  }
+
+  .monitor-frame:fullscreen .monitor-meta,
+  .monitor-frame.is-pseudo-fullscreen .monitor-meta {
+    font-size: 7px;
+  }
+
+  .monitor-frame:fullscreen .transport-bar,
+  .monitor-frame.is-pseudo-fullscreen .transport-bar {
+    gap: 6px;
+    padding-inline: 7px;
+  }
+
+  .monitor-frame:fullscreen .file-block,
+  .monitor-frame.is-pseudo-fullscreen .file-block {
+    min-width: 0;
+    flex: 0 1 94px;
+  }
+
+  .monitor-frame:fullscreen .timeline,
+  .monitor-frame.is-pseudo-fullscreen .timeline {
+    min-width: 32px;
+  }
+
+  .monitor-frame:fullscreen .on-screen-tools,
+  .monitor-frame.is-pseudo-fullscreen .on-screen-tools {
+    right: 6px;
+    gap: 4px;
+  }
+
+  .monitor-frame:fullscreen .stage-tool,
+  .monitor-frame.is-pseudo-fullscreen .stage-tool {
+    width: 27px;
+    height: 27px;
+  }
+
+  .monitor-frame:fullscreen .stage-frame,
+  .monitor-frame.is-pseudo-fullscreen .stage-frame {
+    inset: 6px;
+  }
+
+  .monitor-frame:fullscreen .stage-corner-label,
+  .monitor-frame.is-pseudo-fullscreen .stage-corner-label {
+    right: 7px;
+    bottom: 6px;
+    font-size: 6px;
+  }
+}
+
+@media (max-height: 380px) {
+  .monitor-frame:fullscreen .monitor-head,
+  .monitor-frame.is-pseudo-fullscreen .monitor-head {
+    height: 30px;
+  }
+
+  .monitor-frame:fullscreen .transport-bar,
+  .monitor-frame.is-pseudo-fullscreen .transport-bar {
+    min-height: 40px;
+    padding-block: 4px;
+  }
+
+  .monitor-frame:fullscreen .transport-play,
+  .monitor-frame.is-pseudo-fullscreen .transport-play {
+    width: 28px;
+    height: 28px;
+    flex-basis: 28px;
+  }
+
+  .monitor-frame:fullscreen .on-screen-tools,
+  .monitor-frame.is-pseudo-fullscreen .on-screen-tools {
+    right: 8px;
+    gap: 4px;
+  }
+
+  .monitor-frame:fullscreen .stage-tool,
+  .monitor-frame.is-pseudo-fullscreen .stage-tool {
+    width: 27px;
+    height: 27px;
   }
 }
 
