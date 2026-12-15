@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Real-time camera depth monitor with local Depth Anything V2 inference, dot-matrix rendering, and optional Kinectron input."
+    />
+    <title>Depth / Field — Live Camera Depth</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand-cluster">
+          <div class="brand-mark" aria-hidden="true">
+            <i data-lucide="scan-line"></i>
+          </div>
+          <div class="brand-copy">
+            <span class="brand-title">DEPTH / FIELD</span>
+            <span class="brand-sub">LIVE CAMERA · KINECTRON</span>
+          </div>
+        </div>
+
+        <div class="runtime-strip" aria-label="Runtime status">
+          <div class="metric">
+            <span class="metric-value" id="fpsValue">--</span>
+            <span class="metric-label">FPS</span>
+          </div>
+          <div class="metric">
+            <span class="metric-value" id="latencyValue">--</span>
+            <span class="metric-label">MS</span>
+          </div>
+          <div class="state-chip" id="statusChip" data-state="connecting">
+            <span class="status-dot"></span>
+            <span id="statusLabel">CAMERA STARTING</span>
+          </div>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section class="viewport-column" data-palette="ice" aria-label="Depth monitor">
+          <div class="monitor-frame" id="monitorFrame" data-palette="ice">
+            <div class="monitor-head">
+              <div class="monitor-id">
+                <span class="live-dot"></span>
+                <span id="signalLabel">CAMERA / REQUEST</span>
+              </div>
+              <div class="monitor-meta">
+                <span id="resolutionLabel">224 × 126</span>
+                <span class="meta-sep">/</span>
+                <span id="sourceLabel">LOCAL CAMERA</span>
+              </div>
+            </div>
+
+            <div class="canvas-stage" id="stage">
+              <canvas
+                id="depthCanvas"
+                width="1120"
+                height="630"
+                aria-label="Real-time camera depth field preview"
+              ></canvas>
+              <video
+                class="camera-video"
+                id="cameraVideo"
+                muted
+                playsinline
+                autoplay
+                aria-hidden="true"
+              ></video>
+              <div class="scanlines" aria-hidden="true"></div>
+              <div class="stage-frame" aria-hidden="true">
+                <span></span><span></span><span></span><span></span>
+              </div>
+
+              <div class="rec-indicator" id="recIndicator" aria-hidden="true">
+                <span class="rec-dot"></span>
+                <span>REC</span>
+              </div>
+
+              <div class="on-screen-tools" role="toolbar" aria-label="Capture tools">
+                <button
+                  class="stage-tool"
+                  id="snapshotBtnOverlay"
+                  type="button"
+                  title="Capture frame"
+                  aria-label="Capture frame"
+                >
+                  <i data-lucide="camera"></i>
+                </button>
+                <button
+                  class="stage-tool stage-tool-record"
+                  id="recordBtnOverlay"
+                  type="button"
+                  title="Record video"
+                  aria-label="Record video"
+                >
+                  <i data-lucide="circle"></i>
+                </button>
+                <button
+                  class="stage-tool"
+                  id="fullscreenBtn"
+                  type="button"
+                  title="Fullscreen"
+                  aria-label="Toggle fullscreen"
+                >
+                  <i data-lucide="maximize-2"></i>
+                </button>
+              </div>
+
+              <div class="stage-corner-label" id="stageCornerLabel">STANDBY · 224×126</div>
+            </div>
+
+            <div class="transport-bar">
+              <button
+                class="transport-play"
+                id="playPauseBtn"
+                type="button"
+                title="Pause preview"
+                aria-label="Pause preview"
+              >
+                <i data-lucide="pause"></i>
+              </button>
+
+              <div class="file-block">
+                <span class="file-name" id="fileLabel">camera_live.pcv</span>
+                <span class="timecode" id="clockLabel">00:00:00:00</span>
+              </div>
+
+              <div class="timeline" aria-hidden="true">
+                <div class="timeline-track">
+                  <div class="timeline-fill" id="timelineFill"></div>
+                  <div class="timeline-head" id="timelineHead"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="under-monitor">
+            <div class="signal-note">
+              <i data-lucide="radio"></i>
+              <span id="signalNote">Opening camera and loading the local depth model...</span>
+            </div>
+            <div class="color-legend" aria-label="Depth scale">
+              <span>FAR</span>
+              <div class="legend-ramp" id="legendRamp"></div>
+              <span>NEAR</span>
+            </div>
+          </div>
+        </section>
+
+        <aside class="control-panel" aria-label="Depth monitor controls">
+          <section class="control-section">
+            <div class="section-label">
+              <span>SOURCE</span>
+              <span class="section-value" id="sourceBadge">CAMERA</span>
+            </div>
+
+            <div class="segmented" id="sourceSegmented" role="tablist" aria-label="Input source">
+              <button class="active" type="button" data-source="camera" role="tab" aria-selected="true">
+                <i data-lucide="video"></i>
+                <span>Camera</span>
+              </button>
+              <button type="button" data-source="demo" role="tab" aria-selected="false">
+                <i data-lucide="waves"></i>
+                <span>Demo</span>
+              </button>
+              <button type="button" data-source="kinectron" role="tab" aria-selected="false">
+                <i data-lucide="scan"></i>
+                <span>Kinectron</span>
+              </button>
+            </div>
+
+            <div class="camera-fields" id="cameraFields">
+              <label class="field-label" for="cameraSelect">CAMERA DEVICE</label>
+              <select class="field-input" id="cameraSelect">
+                <option value="">System default camera</option>
+              </select>
+
+              <div class="connection-line" id="cameraLine" data-state="idle">
+                <span class="status-dot"></span>
+                <span id="cameraConnText">CAMERA OFF</span>
+                <span class="conn-endpoint" id="cameraConnDetail">AUTO</span>
+              </div>
+
+              <div class="engine-block" id="engineBlock" data-state="idle">
+                <div class="engine-head">
+                  <span class="engine-title" id="engineTitle">AI DEPTH ENGINE</span>
+                  <span class="engine-value" id="enginePercent">IDLE</span>
+                </div>
+                <div class="engine-track" aria-hidden="true">
+                  <div class="engine-fill" id="engineFill"></div>
+                </div>
+                <p class="engine-detail" id="engineDetail">
+                  Opens the local camera and loads Depth Anything V2 Small.
+                </p>
+              </div>
+
+              <button class="btn btn-secondary camera-action" id="cameraActionBtn" type="button">
+                <i data-lucide="video"></i>
+                <span>Open camera</span>
+              </button>
+            </div>
+
+            <div class="kinect-fields" id="kinectFields" hidden>
+              <label class="field-label" for="hostInput">SERVER HOST</label>
+              <input
+                class="field-input"
+                id="hostInput"
+                type="text"
+                value="127.0.0.1"
+                spellcheck="false"
+                autocomplete="off"
+                placeholder="127.0.0.1"
+              />
+
+              <div class="field-grid">
+                <div>
+                  <label class="field-label" for="portInput">PORT</label>
+                  <input
+                    class="field-input"
+                    id="portInput"
+                    type="number"
+                    value="9001"
+                    min="1"
+                    max="65535"
+                    inputmode="numeric"
+                  />
+                </div>
+                <div>
+                  <label class="field-label" for="streamSelect">STREAM</label>
+                  <select class="field-input" id="streamSelect">
+                    <option value="depth">Depth</option>
+                    <option value="raw">Raw depth</option>
+                    <option value="rgbd">RGBD alpha</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="button-row">
+                <button class="btn btn-primary" id="connectBtn" type="button">
+                  <i data-lucide="plug-zap"></i>
+                  <span>Connect</span>
+                </button>
+                <button class="btn btn-secondary" id="streamBtn" type="button" disabled>
+                  <i data-lucide="play"></i>
+                  <span>Start</span>
+                </button>
+              </div>
+
+              <div class="connection-line" id="connectionLine" data-state="idle">
+                <span class="status-dot"></span>
+                <span id="connText">DISCONNECTED</span>
+                <span class="conn-endpoint" id="connEndpoint">127.0.0.1:9001</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="control-section">
+            <div class="section-label">
+              <span>FIELD</span>
+              <button class="text-btn" id="resetFieldBtn" type="button">RESET</button>
+            </div>
+
+            <div class="range-group">
+              <div class="range-head">
+                <label for="densityRange">Point density</label>
+                <output id="densityOut" for="densityRange">68</output>
+              </div>
+              <input id="densityRange" type="range" min="28" max="100" value="68" />
+            </div>
+
+            <div class="range-group">
+              <div class="range-head">
+                <label for="contrastRange">Depth gain</label>
+                <output id="contrastOut" for="contrastRange">1.25</output>
+              </div>
+              <input
+                id="contrastRange"
+                type="range"
+                min="0.65"
+                max="2.10"
+                step="0.05"
+                value="1.25"
+              />
+            </div>
+
+            <div class="range-group">
+              <div class="range-head">
+                <label for="dotRange">Dot weight</label>
+                <output id="dotOut" for="dotRange">1</output>
+              </div>
+              <input id="dotRange" type="range" min="1" max="3" step="1" value="1" />
+            </div>
+
+            <div class="toggle-list">
+              <label class="switch-row">
+                <span class="switch-copy">
+                  <i data-lucide="flip-vertical-2"></i>
+                  <span>Invert depth</span>
+                </span>
+                <input id="invertToggle" type="checkbox" />
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+
+              <label class="switch-row">
+                <span class="switch-copy">
+                  <i data-lucide="grid-3x3"></i>
+                  <span>Axis lines</span>
+                </span>
+                <input id="gridToggle" type="checkbox" checked />
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+
+              <label class="switch-row">
+                <span class="switch-copy">
+                  <i data-lucide="sparkles"></i>
+                  <span>Phosphor trail</span>
+                </span>
+                <input id="trailToggle" type="checkbox" checked />
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+
+              <label class="switch-row">
+                <span class="switch-copy">
+                  <i data-lucide="orbit"></i>
+                  <span>Depth drift</span>
+                </span>
+                <input id="driftToggle" type="checkbox" checked />
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+            </div>
+
+            <div class="palette-row">
+              <span class="palette-label">PALETTE</span>
+              <div class="swatches" role="radiogroup" aria-label="Color palette">
+                <button
+                  class="swatch swatch-ice active"
+                  type="button"
+                  data-palette="ice"
+                  role="radio"
+                  aria-checked="true"
+                  aria-label="Ice palette"
+                  title="Ice · 冰蓝"
+                ></button>
+                <button
+                  class="swatch swatch-amber"
+                  type="button"
+                  data-palette="amber"
+                  role="radio"
+                  aria-checked="false"
+                  aria-label="Amber palette"
+                  title="Amber · 琥珀"
+                ></button>
+                <button
+                  class="swatch swatch-mono"
+                  type="button"
+                  data-palette="mono"
+                  role="radio"
+                  aria-checked="false"
+                  aria-label="Cool monochrome palette"
+                  title="Mono · 冷银单色"
+                ></button>
+                <button
+                  class="swatch swatch-bw"
+                  type="button"
+                  data-palette="bw"
+                  role="radio"
+                  aria-checked="false"
+                  aria-label="Black and white palette"
+                  title="B&W · 黑白灰"
+                ></button>
+              </div>
+            </div>
+          </section>
+
+          <section class="control-section output-section">
+            <div class="section-label">
+              <span>OUTPUT</span>
+              <span class="section-value" id="recTime">00:00</span>
+            </div>
+
+            <div class="button-row output-buttons">
+              <button class="btn btn-secondary" id="snapshotBtnSide" type="button">
+                <i data-lucide="image-down"></i>
+                <span>Frame</span>
+              </button>
+              <button class="btn btn-record" id="recordBtnSide" type="button">
+                <i data-lucide="circle-dot"></i>
+                <span>Record</span>
+              </button>
+            </div>
+
+            <p class="output-note">Local render · WebM / PNG</p>
+          </section>
+        </aside>
+      </main>
+
+      <footer class="statusbar">
+        <div class="status-item">
+          <span class="status-key">PIPELINE</span>
+          <span id="pipelineText">CAMERA → LOCAL DEPTH → DOT FIELD → CANVAS</span>
+        </div>
+        <div class="status-item status-item-right">
+          <span class="status-key">CLIENT</span>
+          <span>LOCAL AI + KINECTRON 1.0.1</span>
+          <span class="status-sep">·</span>
+          <span>LOCAL ONLY</span>
+        </div>
+      </footer>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script src="./vendor/kinectron.umd.js"></script>
+    <script src="./vendor/lucide.min.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>
