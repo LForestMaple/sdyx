@@ -8,19 +8,21 @@
 
 ## 立即使用
 
-在浏览器打开 [http://127.0.0.1:4173](http://127.0.0.1:4173)，允许摄像头权限即可。页面默认来源是 `Camera`：
+在线体验：[https://lforestmaple.github.io/sdyx/](https://lforestmaple.github.io/sdyx/)
+
+打开网页后允许摄像头权限即可。页面默认来源是 `Camera`：
 
 1. 首次打开时浏览器会询问摄像头权限，选择允许。
 2. 状态显示 `CAMERA LIVE · AI` 后，画面就是摄像头实时 AI 深度点阵。
 3. 可在 `CAMERA DEVICE` 切换摄像头，或用 `Stop camera` / `Open camera` 释放和重启摄像头。
-4. 如果服务未运行，可在成品目录执行：
+4. 如需在本机运行，可在成品目录执行：
 
 ```bash
-cd /Users/lforestmaple/Documents/Codex/2026-12-15/5-10-https-v-douyin-com/outputs/kinectron-depth-studio
+cd kinectron-depth-studio
 python3 -m http.server 4173 --bind 127.0.0.1
 ```
 
-请通过 `http://127.0.0.1:4173/` 使用完整功能。直接双击 `index.html`（`file://`）时，浏览器会阻止模块 Worker 加载本地 AI 模型，页面只能使用亮度与细节生成快速预览，不能运行真正的 AI 深度推理。
+然后打开 [http://127.0.0.1:4173/](http://127.0.0.1:4173/)。摄像头功能需要 HTTPS 或本机地址；直接双击 `index.html`（`file://`）时，浏览器会阻止模块 Worker 和摄像头权限，页面只能使用亮度与细节生成快速预览，不能运行真正的 AI 深度推理。
 
 ## 实时深度原理
 
