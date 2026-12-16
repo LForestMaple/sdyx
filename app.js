@@ -253,6 +253,8 @@
   let canvasSyncQueued = false;
   let pseudoFullscreen = false;
   let fullscreenBarsHidden = false;
+  let fullscreenPointerGesture = null;
+  let lastFullscreenPointerUpAt = -Infinity;
 
   let fpsWindowStart = performance.now();
   let fpsFrameCount = 0;
@@ -3242,17 +3244,69 @@
     requestRender();
   }
 
-  function toggleFullscreenBars(event) {
-    if (!isFullscreenActive()) return;
+  function isInteractiveControlEvent(event) {
     const interactiveSelector =
       "button, a, input, select, textarea, label, [role='button'], [contenteditable='true']";
-    const clickedInteractiveControl = event
+    return event
       .composedPath()
       .some(
         (node) =>
           node instanceof Element && node.matches(interactiveSelector)
       );
-    if (clickedInteractiveControl) return;
+  }
+
+  function handleFullscreenPointerDown(event) {
+    fullscreenPointerGesture = null;
+    if (!isFullscreenActive() || event.isPrimary === false) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (isInteractiveControlEvent(event)) return;
+
+    fullscreenPointerGesture = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      startedAt: performance.now(),
+    };
+  }
+
+  function handleFullscreenPointerUp(event) {
+    const gesture = fullscreenPointerGesture;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    fullscreenPointerGesture = null;
+    lastFullscreenPointerUpAt = performance.now();
+
+    if (!isFullscreenActive() || isInteractiveControlEvent(event)) return;
+
+    const distance = Math.hypot(
+      event.clientX - gesture.x,
+      event.clientY - gesture.y
+    );
+    const duration = performance.now() - gesture.startedAt;
+    if (distance > 12 || duration > 650) return;
+
+    setFullscreenBarsHidden(!fullscreenBarsHidden);
+  }
+
+  function cancelFullscreenPointerGesture(event) {
+    if (
+      event &&
+      fullscreenPointerGesture &&
+      event.pointerId !== fullscreenPointerGesture.pointerId
+    ) {
+      return;
+    }
+    fullscreenPointerGesture = null;
+  }
+
+  function toggleFullscreenBars(event) {
+    if (!isFullscreenActive()) return;
+    if (
+      event.type === "click" &&
+      performance.now() - lastFullscreenPointerUpAt < 700
+    ) {
+      return;
+    }
+    if (isInteractiveControlEvent(event)) return;
     setFullscreenBarsHidden(!fullscreenBarsHidden);
   }
 
@@ -3293,7 +3347,10 @@
 
   function updateFullscreenIcon() {
     const active = isFullscreenActive();
-    if (!active) setFullscreenBarsHidden(false);
+    if (!active) {
+      cancelFullscreenPointerGesture();
+      setFullscreenBarsHidden(false);
+    }
     els.fullscreenBtn.title = active ? "Exit fullscreen" : "Fullscreen";
     els.fullscreenBtn.setAttribute(
       "aria-label",
@@ -3531,6 +3588,15 @@
     els.recordBtnSide.addEventListener("click", toggleRecording);
     els.fitModeBtn.addEventListener("click", toggleFullscreenFitMode);
     els.fullscreenBtn.addEventListener("click", toggleFullscreen);
+    els.monitorFrame.addEventListener(
+      "pointerdown",
+      handleFullscreenPointerDown
+    );
+    els.monitorFrame.addEventListener("pointerup", handleFullscreenPointerUp);
+    els.monitorFrame.addEventListener(
+      "pointercancel",
+      cancelFullscreenPointerGesture
+    );
     els.monitorFrame.addEventListener("click", toggleFullscreenBars);
     document.addEventListener("fullscreenchange", updateFullscreenIcon);
     document.addEventListener("visibilitychange", handleVisibilityChange);

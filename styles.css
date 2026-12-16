@@ -1304,6 +1304,7 @@ input[type="range"]::-moz-range-thumb {
   border: 0;
   border-radius: 0;
   overflow: clip;
+  touch-action: manipulation;
   transition: grid-template-rows 220ms ease;
 }
 
