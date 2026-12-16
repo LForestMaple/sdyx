@@ -125,6 +125,9 @@
   const $ = (id) => document.getElementById(id);
   const els = {
     monitorFrame: $("monitorFrame"),
+    monitorHead: document.querySelector(".monitor-head"),
+    transportBar: document.querySelector(".transport-bar"),
+    onScreenTools: document.querySelector(".on-screen-tools"),
     depthCanvas: $("depthCanvas"),
     canvasSurface: $("canvasSurface"),
     cameraVideo: $("cameraVideo"),
@@ -249,6 +252,7 @@
   let canvasResizeObserver = null;
   let canvasSyncQueued = false;
   let pseudoFullscreen = false;
+  let fullscreenBarsHidden = false;
 
   let fpsWindowStart = performance.now();
   let fpsFrameCount = 0;
@@ -1702,6 +1706,10 @@
   }
 
   function syncCanvasLayout() {
+    if (isFullscreenActive()) {
+      els.monitorFrame.scrollTop = 0;
+      els.monitorFrame.scrollLeft = 0;
+    }
     fitCanvasSurface();
     syncCanvasResolution();
   }
@@ -3217,6 +3225,37 @@
     setPseudoFullscreen(true);
   }
 
+  function setFullscreenBarsHidden(hidden) {
+    const nextHidden = Boolean(hidden && isFullscreenActive());
+    if (fullscreenBarsHidden === nextHidden) return;
+
+    fullscreenBarsHidden = nextHidden;
+    els.monitorFrame.classList.toggle("fullscreen-bars-hidden", nextHidden);
+    els.monitorFrame.dataset.fullscreenBars = nextHidden ? "hidden" : "visible";
+
+    for (const bar of [els.monitorHead, els.transportBar]) {
+      bar.inert = nextHidden;
+      bar.setAttribute("aria-hidden", String(nextHidden));
+    }
+
+    queueCanvasResolutionSync();
+    requestRender();
+  }
+
+  function toggleFullscreenBars(event) {
+    if (!isFullscreenActive()) return;
+    const interactiveSelector =
+      "button, a, input, select, textarea, label, [role='button'], [contenteditable='true']";
+    const clickedInteractiveControl = event
+      .composedPath()
+      .some(
+        (node) =>
+          node instanceof Element && node.matches(interactiveSelector)
+      );
+    if (clickedInteractiveControl) return;
+    setFullscreenBarsHidden(!fullscreenBarsHidden);
+  }
+
   function updateFullscreenFitUi() {
     const fill = fullscreenFitMode === "fill";
     const label = fill ? "Show complete frame" : "Fill screen";
@@ -3254,6 +3293,7 @@
 
   function updateFullscreenIcon() {
     const active = isFullscreenActive();
+    if (!active) setFullscreenBarsHidden(false);
     els.fullscreenBtn.title = active ? "Exit fullscreen" : "Fullscreen";
     els.fullscreenBtn.setAttribute(
       "aria-label",
@@ -3478,6 +3518,12 @@
     });
 
     els.resetFieldBtn.addEventListener("click", resetFieldOptions);
+    els.onScreenTools.addEventListener("click", (event) =>
+      event.stopPropagation()
+    );
+    els.playPauseBtn.addEventListener("click", (event) =>
+      event.stopPropagation()
+    );
     els.playPauseBtn.addEventListener("click", togglePlayback);
     els.snapshotBtnOverlay.addEventListener("click", captureSnapshot);
     els.snapshotBtnSide.addEventListener("click", captureSnapshot);
@@ -3485,6 +3531,7 @@
     els.recordBtnSide.addEventListener("click", toggleRecording);
     els.fitModeBtn.addEventListener("click", toggleFullscreenFitMode);
     els.fullscreenBtn.addEventListener("click", toggleFullscreen);
+    els.monitorFrame.addEventListener("click", toggleFullscreenBars);
     document.addEventListener("fullscreenchange", updateFullscreenIcon);
     document.addEventListener("visibilitychange", handleVisibilityChange);
     document.addEventListener("keydown", (event) => {

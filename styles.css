@@ -1296,10 +1296,15 @@ input[type="range"]::-moz-range-thumb {
   max-width: none;
   margin: 0;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows:
+    var(--fullscreen-head-h)
+    minmax(0, 1fr)
+    var(--fullscreen-transport-h);
   background: #010405;
   border: 0;
   border-radius: 0;
+  overflow: clip;
+  transition: grid-template-rows 220ms ease;
 }
 
 .monitor-frame:fullscreen .monitor-head,
@@ -1308,6 +1313,10 @@ input[type="range"]::-moz-range-thumb {
   grid-column: 1;
   padding-left: max(13px, env(safe-area-inset-left));
   padding-right: max(13px, env(safe-area-inset-right));
+  transition:
+    opacity 180ms ease,
+    transform 220ms ease,
+    visibility 0s linear;
 }
 
 .monitor-frame:fullscreen .transport-bar,
@@ -1317,6 +1326,39 @@ input[type="range"]::-moz-range-thumb {
   padding-left: max(12px, env(safe-area-inset-left));
   padding-right: max(12px, env(safe-area-inset-right));
   padding-bottom: max(8px, env(safe-area-inset-bottom));
+  transition:
+    opacity 180ms ease,
+    transform 220ms ease,
+    visibility 0s linear;
+}
+
+.monitor-frame:fullscreen.fullscreen-bars-hidden,
+.monitor-frame.is-pseudo-fullscreen.fullscreen-bars-hidden {
+  grid-template-rows: 0 minmax(0, 1fr) 0;
+}
+
+.monitor-frame:fullscreen.fullscreen-bars-hidden .monitor-head,
+.monitor-frame.is-pseudo-fullscreen.fullscreen-bars-hidden .monitor-head {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-100%);
+  transition:
+    opacity 140ms ease,
+    transform 220ms ease,
+    visibility 0s linear 220ms;
+}
+
+.monitor-frame:fullscreen.fullscreen-bars-hidden .transport-bar,
+.monitor-frame.is-pseudo-fullscreen.fullscreen-bars-hidden .transport-bar {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(100%);
+  transition:
+    opacity 140ms ease,
+    transform 220ms ease,
+    visibility 0s linear 220ms;
 }
 
 .monitor-frame:fullscreen .canvas-stage,
