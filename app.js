@@ -14,6 +14,7 @@
   const MIN_CANVAS_WIDTH = 672;
   const MAX_CANVAS_WIDTH = 1120;
   const POWER_STORAGE_KEY = "depth-field-power-profile";
+  const FULLSCREEN_FIT_STORAGE_KEY = "depth-field-fullscreen-fit";
   const DEMO_DURATION = 55;
   const BAYER_4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
@@ -187,6 +188,7 @@
     snapshotBtnSide: $("snapshotBtnSide"),
     recordBtnOverlay: $("recordBtnOverlay"),
     recordBtnSide: $("recordBtnSide"),
+    fitModeBtn: $("fitModeBtn"),
     fullscreenBtn: $("fullscreenBtn"),
     recTime: $("recTime"),
     toast: $("toast"),
@@ -225,6 +227,7 @@
   let sourceMode = "none";
   let paused = false;
   let powerProfileName = chooseInitialPowerProfile();
+  let fullscreenFitMode = chooseInitialFullscreenFitMode();
   let density = 68;
   let gain = 1.25;
   let dotWeight = 1;
@@ -347,6 +350,19 @@
     return coarsePointer || reducedMotion || lowMemory || lowCores || saveData
       ? "eco"
       : "balanced";
+  }
+
+  function chooseInitialFullscreenFitMode() {
+    try {
+      const stored = window.localStorage.getItem(FULLSCREEN_FIT_STORAGE_KEY);
+      if (stored === "fill" || stored === "contain") return stored;
+    } catch {
+      // Storage may be disabled in privacy or embedded browsing modes.
+    }
+
+    const screenWidth = window.screen?.width || window.innerWidth || 0;
+    const screenHeight = window.screen?.height || window.innerHeight || 0;
+    return Math.min(screenWidth, screenHeight) >= 600 ? "fill" : "contain";
   }
 
   function smoothstep(edge0, edge1, value) {
@@ -1638,6 +1654,14 @@
 
     const stageRect = els.stage.getBoundingClientRect();
     if (stageRect.width < 2 || stageRect.height < 2) return;
+
+    if (fullscreenFitMode === "fill") {
+      const width = Math.max(1, Math.floor(stageRect.width * 100) / 100);
+      const height = Math.max(1, Math.floor(stageRect.height * 100) / 100);
+      els.canvasSurface.style.width = `${width}px`;
+      els.canvasSurface.style.height = `${height}px`;
+      return;
+    }
 
     const scale = Math.min(stageRect.width / 16, stageRect.height / 9);
     const width = Math.max(1, Math.floor(scale * 16 * 100) / 100);
@@ -3193,6 +3217,41 @@
     setPseudoFullscreen(true);
   }
 
+  function updateFullscreenFitUi() {
+    const fill = fullscreenFitMode === "fill";
+    const label = fill ? "Show complete frame" : "Fill screen";
+    els.monitorFrame.classList.toggle("fullscreen-fill", fill);
+    els.monitorFrame.dataset.fullscreenFit = fullscreenFitMode;
+    els.fitModeBtn.title = label;
+    els.fitModeBtn.setAttribute("aria-label", label);
+    els.fitModeBtn.setAttribute("aria-pressed", String(fill));
+    setButtonIcon(els.fitModeBtn, fill ? "scan" : "maximize-2");
+  }
+
+  function setFullscreenFitMode(mode, notify = true) {
+    if (mode !== "fill" && mode !== "contain") return;
+    fullscreenFitMode = mode;
+    try {
+      window.localStorage.setItem(FULLSCREEN_FIT_STORAGE_KEY, mode);
+    } catch {
+      // The selected fit mode still applies for this session.
+    }
+    updateFullscreenFitUi();
+    queueCanvasResolutionSync();
+    requestRender();
+    if (notify) {
+      showToast(
+        mode === "fill"
+          ? "Fullscreen · fill screen"
+          : "Fullscreen · complete frame"
+      );
+    }
+  }
+
+  function toggleFullscreenFitMode() {
+    setFullscreenFitMode(fullscreenFitMode === "fill" ? "contain" : "fill");
+  }
+
   function updateFullscreenIcon() {
     const active = isFullscreenActive();
     els.fullscreenBtn.title = active ? "Exit fullscreen" : "Fullscreen";
@@ -3201,6 +3260,7 @@
       active ? "Exit fullscreen" : "Toggle fullscreen"
     );
     setButtonIcon(els.fullscreenBtn, active ? "minimize-2" : "maximize-2");
+    updateFullscreenFitUi();
     queueCanvasResolutionSync();
     requestRender();
   }
@@ -3423,6 +3483,7 @@
     els.snapshotBtnSide.addEventListener("click", captureSnapshot);
     els.recordBtnOverlay.addEventListener("click", toggleRecording);
     els.recordBtnSide.addEventListener("click", toggleRecording);
+    els.fitModeBtn.addEventListener("click", toggleFullscreenFitMode);
     els.fullscreenBtn.addEventListener("click", toggleFullscreen);
     document.addEventListener("fullscreenchange", updateFullscreenIcon);
     document.addEventListener("visibilitychange", handleVisibilityChange);

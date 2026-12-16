@@ -456,6 +456,10 @@ select:focus-visible {
     color 140ms ease;
 }
 
+.stage-tool-fit {
+  display: none;
+}
+
 .stage-tool:hover {
   color: #ffffff;
   background: rgba(18, 47, 52, 0.86);
@@ -1281,6 +1285,8 @@ input[type="range"]::-moz-range-thumb {
 
 .monitor-frame:fullscreen,
 .monitor-frame.is-pseudo-fullscreen {
+  --fullscreen-head-h: 38px;
+  --fullscreen-transport-h: 54px;
   position: fixed;
   inset: 0;
   z-index: 150;
@@ -1298,12 +1304,16 @@ input[type="range"]::-moz-range-thumb {
 
 .monitor-frame:fullscreen .monitor-head,
 .monitor-frame.is-pseudo-fullscreen .monitor-head {
+  grid-row: 1;
+  grid-column: 1;
   padding-left: max(13px, env(safe-area-inset-left));
   padding-right: max(13px, env(safe-area-inset-right));
 }
 
 .monitor-frame:fullscreen .transport-bar,
 .monitor-frame.is-pseudo-fullscreen .transport-bar {
+  grid-row: 3;
+  grid-column: 1;
   padding-left: max(12px, env(safe-area-inset-left));
   padding-right: max(12px, env(safe-area-inset-right));
   padding-bottom: max(8px, env(safe-area-inset-bottom));
@@ -1340,9 +1350,81 @@ input[type="range"]::-moz-range-thumb {
   }
 }
 
+.monitor-frame:fullscreen.fullscreen-fill .canvas-stage,
+.monitor-frame.is-pseudo-fullscreen.fullscreen-fill .canvas-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.monitor-frame:fullscreen.fullscreen-fill .stage-frame,
+.monitor-frame.is-pseudo-fullscreen.fullscreen-fill .stage-frame {
+  top: calc(var(--fullscreen-head-h) + 10px);
+  bottom: calc(var(--fullscreen-transport-h) + 10px);
+}
+
+.monitor-frame:fullscreen.fullscreen-fill .rec-indicator,
+.monitor-frame.is-pseudo-fullscreen.fullscreen-fill .rec-indicator {
+  top: calc(var(--fullscreen-head-h) + 18px);
+}
+
+.monitor-frame:fullscreen.fullscreen-fill .stage-corner-label,
+.monitor-frame.is-pseudo-fullscreen.fullscreen-fill .stage-corner-label {
+  bottom: calc(var(--fullscreen-transport-h) + 16px);
+}
+
+.monitor-frame:fullscreen.fullscreen-fill .monitor-head,
+.monitor-frame.is-pseudo-fullscreen.fullscreen-fill .monitor-head {
+  position: relative;
+  z-index: 2;
+  background: linear-gradient(
+    180deg,
+    rgba(4, 9, 11, 0.9),
+    rgba(4, 9, 11, 0.66)
+  );
+  border-bottom-color: rgba(109, 232, 245, 0.12);
+}
+
+.monitor-frame:fullscreen.fullscreen-fill .transport-bar,
+.monitor-frame.is-pseudo-fullscreen.fullscreen-fill .transport-bar {
+  position: relative;
+  z-index: 2;
+  background: linear-gradient(
+    0deg,
+    rgba(4, 9, 11, 0.92),
+    rgba(4, 9, 11, 0.68)
+  );
+  border-top-color: rgba(109, 232, 245, 0.12);
+}
+
+.monitor-frame:fullscreen.fullscreen-fill .canvas-surface,
+.monitor-frame.is-pseudo-fullscreen.fullscreen-fill .canvas-surface {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  aspect-ratio: auto;
+}
+
 .monitor-frame:fullscreen #depthCanvas,
 .monitor-frame.is-pseudo-fullscreen #depthCanvas {
   object-fit: contain;
+}
+
+.monitor-frame:fullscreen.fullscreen-fill #depthCanvas,
+.monitor-frame.is-pseudo-fullscreen.fullscreen-fill #depthCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.monitor-frame:fullscreen .stage-tool-fit,
+.monitor-frame.is-pseudo-fullscreen .stage-tool-fit {
+  display: grid;
 }
 
 body.pseudo-fullscreen-active {
@@ -1408,6 +1490,12 @@ body.pseudo-fullscreen-active {
 }
 
 @media (max-width: 560px) {
+  .monitor-frame:fullscreen,
+  .monitor-frame.is-pseudo-fullscreen {
+    --fullscreen-head-h: 34px;
+    --fullscreen-transport-h: 46px;
+  }
+
   .topbar {
     min-height: 52px;
     padding: 8px 10px;
@@ -1655,6 +1743,12 @@ body.pseudo-fullscreen-active {
 }
 
 @media (max-height: 380px) {
+  .monitor-frame:fullscreen,
+  .monitor-frame.is-pseudo-fullscreen {
+    --fullscreen-head-h: 30px;
+    --fullscreen-transport-h: 40px;
+  }
+
   .monitor-frame:fullscreen .monitor-head,
   .monitor-frame.is-pseudo-fullscreen .monitor-head {
     height: 30px;
